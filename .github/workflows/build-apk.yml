@@ -26,20 +26,35 @@ jobs:
 
       - name: Build release APK
         run: |
-          PROJECT_DIR="$(find . -maxdepth 3 -name 'settings.gradle.kts' -o -name 'settings.gradle' | head -n 1 | xargs -r dirname)"
+          PROJECT_DIR="$(find . -maxdepth 3 \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) | head -n 1 | xargs -r dirname)"
+
           if [ -z "$PROJECT_DIR" ]; then
-            echo "No settings.gradle(.kts) found. Repository contents:"
-            ls -la
-            find . -maxdepth 3 -not -path '*/.*'
+            ZIP_FILE="$(find . -maxdepth 2 -name '*.zip' | head -n 1)"
+            if [ -z "$ZIP_FILE" ]; then
+              echo "No Gradle project or zip archive found."
+              ls -la
+              exit 1
+            fi
+            echo "Extracting $ZIP_FILE to _src..."
+            mkdir -p _src
+            unzip -q -o "$ZIP_FILE" -d _src
+            PROJECT_DIR="$(find _src -maxdepth 4 \( -name 'settings.gradle.kts' -o -name 'settings.gradle' \) | head -n 1 | xargs -r dirname)"
+          fi
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "No settings.gradle(.kts) found after extraction."
+            find _src -maxdepth 4
             exit 1
           fi
+
           echo "Building Gradle project in: $PROJECT_DIR"
           gradle -p "$PROJECT_DIR" assembleRelease --no-daemon --stacktrace
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          mkdir -p dist
+          cp "$PROJECT_DIR"/app/build/outputs/apk/release/*.apk dist/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TeamWebWrapper-release-apk
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/release/*.apk
+          path: dist/*.apk
           if-no-files-found: error
